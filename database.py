@@ -1,7 +1,7 @@
 import json
 import os
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
 from models import PhotoEvaluationResult, TechnicalBreakdown
@@ -17,7 +17,7 @@ def get_db_connection():
 
 
 def init_db():
-    """Initializes the SQLite database schema if tables do not exist."""
+    """Initializes the SQLite database schema and handles column migrations."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute(
@@ -38,7 +38,9 @@ def init_db():
                 unbiased_summary TEXT,
                 actionable_improvements TEXT,
                 model_used TEXT,
-                evaluated_at TEXT NOT NULL
+                evaluated_at TEXT NOT NULL,
+                success INTEGER DEFAULT 1,
+                error TEXT
             )
             """
         )
@@ -48,6 +50,15 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_folder_path ON evaluations(folder_path);
             """
         )
+
+        # Migration check for existing database instances
+        cursor.execute("PRAGMA table_info(evaluations)")
+        cols = [row["name"] for row in cursor.fetchall()]
+        if "success" not in cols:
+            cursor.execute("ALTER TABLE evaluations ADD COLUMN success INTEGER DEFAULT 1")
+        if "error" not in cols:
+            cursor.execute("ALTER TABLE evaluations ADD COLUMN error TEXT")
+
         conn.commit()
 
 
@@ -61,7 +72,7 @@ def save_evaluation(
     norm_path = os.path.abspath(file_path)
     file_name = os.path.basename(norm_path)
     folder_path = os.path.dirname(norm_path)
-    evaluated_at = datetime.utcnow().isoformat()
+    evaluated_at = datetime.now(timezone.utc).isoformat()
 
     flaws_json = json.dumps(result.technical_breakdown.key_technical_flaws)
 
@@ -85,8 +96,10 @@ def save_evaluation(
                 unbiased_summary,
                 actionable_improvements,
                 model_used,
-                evaluated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                evaluated_at,
+                success,
+                error
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(file_path) DO UPDATE SET
                 file_name=excluded.file_name,
                 folder_path=excluded.folder_path,
@@ -102,7 +115,9 @@ def save_evaluation(
                 unbiased_summary=excluded.unbiased_summary,
                 actionable_improvements=excluded.actionable_improvements,
                 model_used=excluded.model_used,
-                evaluated_at=excluded.evaluated_at
+                evaluated_at=excluded.evaluated_at,
+                success=excluded.success,
+                error=excluded.error
             """,
             (
                 norm_path,
@@ -121,6 +136,8 @@ def save_evaluation(
                 result.actionable_improvements,
                 model_name,
                 evaluated_at,
+                1 if result.success else 0,
+                result.error,
             ),
         )
         conn.commit()
@@ -143,9 +160,14 @@ def row_to_evaluation_result(row: sqlite3.Row) -> PhotoEvaluationResult:
         key_technical_flaws=flaws,
     )
 
+    success = bool(row["success"]) if "success" in row.keys() and row["success"] is not None else True
+    error = row["error"] if "error" in row.keys() else None
+
     return PhotoEvaluationResult(
         file_path=row["file_path"],
         file_name=row["file_name"],
+        success=success,
+        error=error,
         contains_target_person=bool(row["contains_target_person"]),
         main_subject_details=row["main_subject_details"] or "",
         overall_rating=float(row["overall_rating"]),

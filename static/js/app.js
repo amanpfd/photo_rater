@@ -424,14 +424,14 @@ class PhotoRaterApp {
       eval: this.state.evaluations[img.file_path] || null
     }));
 
-    // Filter by min rating
+    // Filter by min rating (exclude failed evaluations)
     if (this.state.minRating > 0) {
-      list = list.filter(x => x.eval && x.eval.overall_rating >= this.state.minRating);
+      list = list.filter(x => x.eval && x.eval.success !== false && x.eval.overall_rating >= this.state.minRating);
     }
 
     // Filter by post ready
     if (this.state.postReadyOnly) {
-      list = list.filter(x => x.eval && x.eval.is_post_ready);
+      list = list.filter(x => x.eval && x.eval.success !== false && x.eval.is_post_ready);
     }
 
     // Filter by search query
@@ -439,13 +439,19 @@ class PhotoRaterApp {
       const q = this.state.searchQuery;
       list = list.filter(x => {
         const nameMatch = x.item.file_name.toLowerCase().includes(q);
-        const summaryMatch = x.eval && x.eval.unbiased_summary.toLowerCase().includes(q);
-        return nameMatch || summaryMatch;
+        const summaryMatch = x.eval && x.eval.unbiased_summary && x.eval.unbiased_summary.toLowerCase().includes(q);
+        const errorMatch = x.eval && x.eval.error && x.eval.error.toLowerCase().includes(q);
+        return nameMatch || summaryMatch || errorMatch;
       });
     }
 
     // Sort
     list.sort((a, b) => {
+      const isFailedA = a.eval && a.eval.success === false;
+      const isFailedB = b.eval && b.eval.success === false;
+      if (isFailedA && !isFailedB) return 1;
+      if (!isFailedA && isFailedB) return -1;
+
       const scoreA = a.eval ? a.eval.overall_rating : -1;
       const scoreB = b.eval ? b.eval.overall_rating : -1;
 
@@ -490,7 +496,7 @@ class PhotoRaterApp {
 
     const evaluatedList = this.state.images
       .map(img => ({ item: img, eval: this.state.evaluations[img.file_path] }))
-      .filter(x => x.eval !== undefined && x.eval !== null);
+      .filter(x => x.eval !== undefined && x.eval !== null && x.eval.success !== false);
 
     evaluatedList.sort((a, b) => b.eval.overall_rating - a.eval.overall_rating);
 
@@ -604,8 +610,13 @@ class PhotoRaterApp {
 
   async analyzeSinglePhoto(encodedFilePath) {
     const filePath = decodeURIComponent(encodedFilePath);
-    const item = this.state.images.find(x => x.file_path === filePath);
-    if (!item) return;
+    let item = this.state.images.find(x => x.file_path === filePath || x.file_path.toLowerCase() === filePath.toLowerCase());
+    if (!item) {
+      const fileName = filePath.split(/[/\\]/).pop() || 'Photo';
+      item = { file_path: filePath, file_name: fileName, file_size_bytes: 0, modified_time: '' };
+    }
+
+    console.log(`[PhotoRater] Analyzing photo: ${filePath}`);
 
     // Show card loading overlay
     const cardId = 'card-' + md5(filePath);
@@ -631,17 +642,29 @@ class PhotoRaterApp {
         }),
       });
 
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`HTTP ${res.status}: ${errText}`);
+      }
+
       const evalResult = await res.json();
       this.state.evaluations[item.file_path] = evalResult;
+
+      console.log('[PhotoRater] Analysis result:', evalResult);
+
+      if (evalResult.success === false) {
+        alert(`Analysis failed for '${item.file_name}':\n${evalResult.unbiased_summary || evalResult.error}\n\nTip: ${evalResult.actionable_improvements || ''}`);
+      }
 
       this.renderDashboard();
       this.renderQueue();
       this.renderLeaderboard();
 
-      if (this.state.currentModalPath === filePath) {
+      if (this.state.currentModalPath === filePath || (this.state.currentModalPath && this.state.currentModalPath.toLowerCase() === filePath.toLowerCase())) {
         this.openModal(encodedFilePath);
       }
     } catch (err) {
+      console.error(`[PhotoRater] Error analyzing photo '${item.file_name}':`, err);
       alert(`Error analyzing photo '${item.file_name}': ${err.message}`);
     } finally {
       if (overlay && overlay.parentNode) {

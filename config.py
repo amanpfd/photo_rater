@@ -4,6 +4,15 @@ import os
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 DEFAULT_VISION_MODEL = os.environ.get("DEFAULT_VISION_MODEL", "gemma4:latest")
 
+# Model generation & scoring constants
+DEFAULT_SUBSCORE = 5.0
+POST_READY_THRESHOLD = 7.5
+GENERATION_TEMPERATURE = 0.1
+DEFAULT_MAX_DIMENSION = 1024
+GENERATE_TIMEOUT_SECONDS = 30
+MAX_TARGET_CUE_LENGTH = 200
+
+
 FALLBACK_VISION_MODELS = [
     "gemma4:latest",
     "gemma4",

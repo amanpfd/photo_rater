@@ -36,6 +36,14 @@ class TechnicalBreakdown(BaseModel):
 class PhotoEvaluationResult(BaseModel):
     file_path: str = Field("", description="Absolute local path of the image file")
     file_name: str = Field("", description="Filename of the image")
+    success: bool = Field(
+        True,
+        description="Whether evaluation completed successfully without network or parse errors",
+    )
+    error: Optional[str] = Field(
+        None,
+        description="Detailed error message if evaluation failed",
+    )
     contains_target_person: bool = Field(
         True,
         description="Whether the specified target subject is detected in the image",
@@ -66,6 +74,7 @@ class PhotoEvaluationResult(BaseModel):
         description="Concrete edit recommendations (e.g. crop alignment, shadow lifting, exposure adjustment)",
     )
     processed_at: Optional[str] = Field(None, description="ISO timestamp of when photo was analyzed")
+
 
 
 class ImageItem(BaseModel):

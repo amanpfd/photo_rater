@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from config import DEFAULT_VISION_MODEL
 from evaluator import OllamaEvaluator
 from models import (
     AnalyzeSingleRequest,
@@ -27,6 +28,19 @@ from utils import (
     resolve_local_folder_path,
     scan_local_directory,
 )
+
+import logging
+
+# Configure application-wide logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    handlers=[
+        logging.StreamHandler(),
+        logging.FileHandler(os.path.join(os.path.dirname(__file__), "photo_rater.log"), encoding="utf-8")
+    ]
+)
+logger = logging.getLogger("photo_rater")
 
 app = FastAPI(
     title="Objective Photo Analyzer & Quality Curation Engine",
@@ -187,7 +201,9 @@ async def serve_local_image(path: str = Query(..., description="Absolute local i
 @app.post("/api/analyze-single", response_model=PhotoEvaluationResult)
 async def analyze_single(req: AnalyzeSingleRequest):
     """Analyzes a single image using local Ollama vision model and saves evaluation to SQLite database."""
+    logger.info("Received analyze-single request for path: '%s' (model: '%s')", req.file_path, req.model_name)
     if not os.path.exists(req.file_path):
+        logger.error("File not found for analyze-single: '%s'", req.file_path)
         raise HTTPException(
             status_code=404, detail=f"File not found: {req.file_path}"
         )
@@ -199,11 +215,19 @@ async def analyze_single(req: AnalyzeSingleRequest):
         max_dimension=req.max_dimension,
     )
 
+    logger.info(
+        "Analysis completed for '%s': success=%s, rating=%.1f, error=%s",
+        req.file_path,
+        result.success,
+        result.overall_rating,
+        result.error or "None",
+    )
+
     # Save evaluation to SQLite database
     save_evaluation(
         file_path=req.file_path,
         result=result,
-        model_name=req.model_name or "gemma4:latest",
+        model_name=req.model_name or DEFAULT_VISION_MODEL,
     )
     return result
 
@@ -223,7 +247,7 @@ async def batch_analyze(req: BatchAnalyzeRequest):
             save_evaluation(
                 file_path=file_path,
                 result=res,
-                model_name=req.model_name or "gemma4:latest",
+                model_name=req.model_name or DEFAULT_VISION_MODEL,
             )
             results.append(res)
     return results

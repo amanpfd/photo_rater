@@ -41,32 +41,42 @@ function scoreBarColor(score) {
 
 function renderPhotoCard(imageItem, evaluation) {
   const imageUrl = `/api/image?path=${encodeURIComponent(imageItem.file_path)}`;
-  const score = evaluation ? evaluation.overall_rating : null;
+  const isFailed = evaluation && evaluation.success === false;
+  const score = (evaluation && !isFailed) ? evaluation.overall_rating : null;
   const hasScore = score !== null && score !== undefined;
   const verdict = hasScore ? getVerdict(score) : null;
 
-  const scoreBadgeHtml = hasScore
-    ? `<div class="card-score-overlay" style="background:${verdict.color}20; border-color:${verdict.color}60;">
+  let scoreBadgeHtml = '';
+  if (isFailed) {
+    scoreBadgeHtml = `<div class="card-score-overlay" style="background:rgba(239,68,68,0.2); border-color:rgba(239,68,68,0.5);">
+         <span style="font-size:0.8rem;font-weight:800;color:#f87171;">⚠️ Failed</span>
+       </div>`;
+  } else if (hasScore) {
+    scoreBadgeHtml = `<div class="card-score-overlay" style="background:${verdict.color}20; border-color:${verdict.color}60;">
          <span style="font-size:1.3rem;font-weight:800;color:${verdict.color};">${score.toFixed(1)}</span>
          <span style="font-size:0.6rem;font-weight:700;color:${verdict.color};letter-spacing:1px;text-transform:uppercase;">${verdict.label}</span>
-       </div>`
-    : `<div class="card-score-overlay" style="background:rgba(100,116,139,0.15); border-color:rgba(100,116,139,0.3);">
+       </div>`;
+  } else {
+    scoreBadgeHtml = `<div class="card-score-overlay" style="background:rgba(100,116,139,0.15); border-color:rgba(100,116,139,0.3);">
          <span style="font-size:0.7rem;color:#9ca3af;font-weight:600;">Not Rated</span>
        </div>`;
+  }
 
-  const postReadyHtml = (evaluation && evaluation.is_post_ready)
+  const postReadyHtml = (evaluation && !isFailed && evaluation.is_post_ready)
     ? `<span class="card-badge-post">POST READY</span>`
-    : (evaluation && !evaluation.is_post_ready && score !== null)
+    : (evaluation && !isFailed && !evaluation.is_post_ready && score !== null)
     ? `<span class="card-badge-post" style="background:rgba(239,68,68,0.85);">SKIP</span>`
     : '';
 
-  const tech = evaluation ? evaluation.technical_breakdown : null;
+  const tech = (evaluation && !isFailed) ? evaluation.technical_breakdown : null;
   const attractScore = tech ? (tech.attractiveness_score || 0) : 0;
   const facialScore  = tech ? (tech.facial_clarity_score  || 0) : 0;
   const lightScore   = tech ? (tech.lighting_quality_score || 0) : 0;
   const compScore    = tech ? (tech.composition_score      || 0) : 0;
 
-  const metricsHtml = hasScore ? `
+  const metricsHtml = isFailed ? `
+    <div class="card-unrated-hint" style="color:#f87171; font-size:0.8rem;">⚠️ ${escapeHtml(evaluation.unbiased_summary || evaluation.error || 'Evaluation Failed')}</div>
+  ` : hasScore ? `
     <div class="card-metrics">
       ${renderMiniMetric('Appeal', attractScore, 'linear-gradient(90deg,#ec4899,#8b5cf6)')}
       ${renderMiniMetric('Clarity', facialScore)}
