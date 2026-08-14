@@ -92,6 +92,31 @@ class TestRefactoringFixes(unittest.TestCase):
         self.assertEqual(fetched_failed.error, "Connection timeout during Ollama inference")
         self.assertEqual(fetched_failed.overall_rating, 0.0)
 
+    def test_system_prompt_updates_and_constants(self):
+        from config import GENERATION_TEMPERATURE, POST_READY_THRESHOLD, SYSTEM_PROMPT
+
+        # Temperature check
+        self.assertEqual(GENERATION_TEMPERATURE, 0.0)
+
+        # POST_READY_THRESHOLD interpolation check
+        self.assertIn(f"overall_rating >= {POST_READY_THRESHOLD}", SYSTEM_PROMPT)
+        self.assertIn("facial_clarity_score >= 7.5", SYSTEM_PROMPT)
+        self.assertIn("no individual subscore is below 5.5", SYSTEM_PROMPT)
+
+        # Missing target person rule check
+        self.assertIn("MISSING TARGET PERSON RULE", SYSTEM_PROMPT)
+        self.assertIn("contains_target_person to false", SYSTEM_PROMPT)
+
+        # Zero flaws rule check
+        self.assertIn("return an empty array []", SYSTEM_PROMPT)
+
+        # Divergent examples check (avoiding single mid-band score anchor)
+        self.assertIn("Example A (Outstanding Photo)", SYSTEM_PROMPT)
+        self.assertIn("Example B (Flawed Photo)", SYSTEM_PROMPT)
+        self.assertIn('"overall_rating": 9.2', SYSTEM_PROMPT)
+        self.assertIn('"overall_rating": 3.2', SYSTEM_PROMPT)
+
 
 if __name__ == "__main__":
     unittest.main()
+

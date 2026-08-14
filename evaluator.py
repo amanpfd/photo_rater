@@ -277,6 +277,12 @@ class OllamaEvaluator:
         )
 
         overall = _clamp_score(parsed_json.get("overall_rating"))
+        min_subscore = min(facial_score, attract_score, lighting_score, composition_score)
+        fallback_post_ready = (
+            overall >= POST_READY_THRESHOLD
+            and facial_score >= 7.5
+            and min_subscore >= 5.5
+        )
 
         return PhotoEvaluationResult(
             file_path=file_path,
@@ -288,7 +294,7 @@ class OllamaEvaluator:
             ),
             overall_rating=overall,
             is_post_ready=bool(
-                parsed_json.get("is_post_ready", overall >= POST_READY_THRESHOLD)
+                parsed_json.get("is_post_ready", fallback_post_ready)
             ),
             technical_breakdown=tech_breakdown,
             unbiased_summary=str(
