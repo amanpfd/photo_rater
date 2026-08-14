@@ -1,0 +1,575 @@
+// Core Application Logic & State Controller
+
+class PhotoRaterApp {
+  constructor() {
+    this.state = {
+      folderPath: '',
+      images: [], // List of ImageItem objects
+      evaluations: {}, // Keyed by file_path -> PhotoEvaluationResult
+      isProcessing: false,
+      isPaused: false,
+      queueIndex: 0,
+      
+      // Control options
+      selectedModel: 'gemma4:latest',
+      targetCue: '',
+      maxDimension: 1024,
+      
+      // Filters
+      minRating: 0.0,
+      postReadyOnly: false,
+      sortBy: 'score-desc',
+      searchQuery: '',
+      
+      // Active view tab
+      activeTab: 'dashboard',
+    };
+
+    this.init();
+  }
+
+  async init() {
+    this.setupEventListeners();
+    await this.checkHealth();
+  }
+
+  setupEventListeners() {
+    // Range slider updates
+    const maxDimSlider = document.getElementById('max-dim-slider');
+    if (maxDimSlider) {
+      maxDimSlider.addEventListener('input', (e) => {
+        this.state.maxDimension = parseInt(e.target.value, 10);
+        document.getElementById('max-dim-val').innerText = `${e.target.value}px`;
+      });
+    }
+
+    const minRatingSlider = document.getElementById('min-rating-slider');
+    if (minRatingSlider) {
+      minRatingSlider.addEventListener('input', (e) => {
+        this.state.minRating = parseFloat(e.target.value);
+        document.getElementById('min-rating-val').innerText = this.state.minRating.toFixed(1);
+        this.renderDashboard();
+      });
+    }
+
+    // Model selection
+    const modelSelect = document.getElementById('model-select');
+    if (modelSelect) {
+      modelSelect.addEventListener('change', (e) => {
+        this.state.selectedModel = e.target.value;
+      });
+    }
+
+    // Target cue input
+    const targetCueInput = document.getElementById('target-cue-input');
+    if (targetCueInput) {
+      targetCueInput.addEventListener('input', (e) => {
+        this.state.targetCue = e.target.value;
+      });
+    }
+
+    // Post-ready checkbox
+    const postReadyCheck = document.getElementById('post-ready-check');
+    if (postReadyCheck) {
+      postReadyCheck.addEventListener('change', (e) => {
+        this.state.postReadyOnly = e.target.checked;
+        this.renderDashboard();
+      });
+    }
+
+    // Sort select
+    const sortSelect = document.getElementById('sort-select');
+    if (sortSelect) {
+      sortSelect.addEventListener('change', (e) => {
+        this.state.sortBy = e.target.value;
+        this.renderDashboard();
+      });
+    }
+
+    // Search input
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        this.state.searchQuery = e.target.value.toLowerCase();
+        this.renderDashboard();
+      });
+    }
+  }
+
+  async checkHealth() {
+    const statusDot = document.getElementById('status-dot');
+    const statusText = document.getElementById('status-text');
+    const modelSelect = document.getElementById('model-select');
+
+    try {
+      const res = await fetch('/api/health');
+      const data = await res.json();
+
+      if (data.ollama_connected) {
+        statusDot.className = 'status-dot online';
+        statusText.innerText = `Ollama Online (${data.available_models.length} models)`;
+
+        if (data.available_models && data.available_models.length > 0) {
+          modelSelect.innerHTML = '';
+          data.available_models.forEach(model => {
+            const opt = document.createElement('option');
+            opt.value = model;
+            opt.innerText = model;
+            if (model === data.recommended_model) {
+              opt.selected = true;
+              this.state.selectedModel = model;
+            }
+            modelSelect.appendChild(opt);
+          });
+        }
+      } else {
+        statusDot.className = 'status-dot offline';
+        statusText.innerText = 'Ollama Offline (Start ollama serve)';
+      }
+    } catch (err) {
+      statusDot.className = 'status-dot offline';
+      statusText.innerText = 'Ollama Disconnected';
+    }
+  }
+
+  async handleScanFolder() {
+    const input = document.getElementById('folder-path-input');
+    const folderPath = input.value.trim();
+    if (!folderPath) return;
+
+    const statusMsg = document.getElementById('folder-status-msg');
+    const countBadge = document.getElementById('folder-count-badge');
+    const scanBtn = document.getElementById('scan-folder-btn');
+
+    scanBtn.disabled = true;
+    statusMsg.innerText = 'Scanning local directory...';
+
+    try {
+      const res = await fetch('/api/scan-folder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder_path: folderPath }),
+      });
+
+      const data = await res.json();
+
+      if (data.success) {
+        this.state.folderPath = data.folder_path;
+        this.state.images = data.images || [];
+        this.state.evaluations = data.existing_evaluations || {};
+        this.state.queueIndex = 0;
+
+        const evaluatedCount = Object.keys(this.state.evaluations).length;
+        statusMsg.innerText = `Scanned: ${data.folder_path}`;
+        countBadge.innerText = `${data.total_images} photos (${evaluatedCount} rated in DB)`;
+
+        this.renderDashboard();
+        this.renderQueue();
+        this.renderLeaderboard();
+      } else {
+        statusMsg.innerText = `Error: ${data.error}`;
+        countBadge.innerText = '0 photos loaded';
+      }
+    } catch (err) {
+      statusMsg.innerText = `Error scanning folder: ${err.message}`;
+    } finally {
+      scanBtn.disabled = false;
+    }
+  }
+
+  switchTab(tabName) {
+    this.state.activeTab = tabName;
+    
+    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(view => view.classList.remove('active'));
+
+    document.getElementById(`tab-${tabName}-btn`).classList.add('active');
+    document.getElementById(`view-${tabName}`).classList.add('active');
+
+    if (tabName === 'dashboard') this.renderDashboard();
+    if (tabName === 'queue') this.renderQueue();
+    if (tabName === 'leaderboard') this.renderLeaderboard();
+  }
+
+  async startBatchAnalysis() {
+    if (this.state.images.length === 0) {
+      alert('Please scan a local photo folder first.');
+      return;
+    }
+
+    this.state.isProcessing = true;
+    this.state.isPaused = false;
+    
+    document.getElementById('start-batch-btn').disabled = true;
+    document.getElementById('pause-batch-btn').disabled = false;
+    document.getElementById('pause-batch-btn').innerText = '⏸ Pause';
+
+    this.switchTab('queue');
+
+    while (this.state.queueIndex < this.state.images.length) {
+      if (!this.state.isProcessing) break;
+
+      while (this.state.isPaused) {
+        await new Promise(r => setTimeout(r, 500));
+        if (!this.state.isProcessing) break;
+      }
+
+      const item = this.state.images[this.state.queueIndex];
+      this.updateQueueProgress(`Analyzing (${this.state.queueIndex + 1}/${this.state.images.length}): ${item.file_name}`);
+
+      try {
+        const res = await fetch('/api/analyze-single', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            file_path: item.file_path,
+            target_cue: this.state.targetCue,
+            model_name: this.state.selectedModel,
+            max_dimension: this.state.maxDimension,
+          }),
+        });
+
+        const evalResult = await res.json();
+        this.state.evaluations[item.file_path] = evalResult;
+
+      } catch (err) {
+        console.error(`Error evaluating ${item.file_name}:`, err);
+      }
+
+      this.state.queueIndex++;
+      this.updateQueueProgress();
+      this.renderDashboard();
+      this.renderQueue();
+      this.renderLeaderboard();
+    }
+
+    this.state.isProcessing = false;
+    document.getElementById('start-batch-btn').disabled = false;
+    document.getElementById('pause-batch-btn').disabled = true;
+    this.updateQueueProgress('Batch processing complete!');
+  }
+
+  togglePauseBatch() {
+    this.state.isPaused = !this.state.isPaused;
+    const pauseBtn = document.getElementById('pause-batch-btn');
+    if (this.state.isPaused) {
+      pauseBtn.innerText = '▶ Resume';
+      this.updateQueueProgress('Batch processing paused.');
+    } else {
+      pauseBtn.innerText = '⏸ Pause';
+    }
+  }
+
+  updateQueueProgress(customText) {
+    const total = this.state.images.length;
+    const current = this.state.queueIndex;
+    const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+
+    document.getElementById('batch-progress-fill').style.width = `${pct}%`;
+    document.getElementById('batch-count-text').innerText = `${current} / ${total} Evaluated`;
+    document.getElementById('batch-percentage-text').innerText = `${pct}%`;
+
+    if (customText) {
+      document.getElementById('queue-status-text').innerText = customText;
+    }
+  }
+
+  renderQueue() {
+    const container = document.getElementById('queue-cards-grid');
+    if (!container) return;
+
+    if (this.state.images.length === 0) {
+      container.innerHTML = `<div class="empty-state"><p>No images scanned in folder.</p></div>`;
+      return;
+    }
+
+    container.innerHTML = this.state.images.map(img => {
+      const evalRes = this.state.evaluations[img.file_path];
+      return renderPhotoCard(img, evalRes);
+    }).join('');
+  }
+
+  getFilteredImages() {
+    let list = this.state.images.map(img => ({
+      item: img,
+      eval: this.state.evaluations[img.file_path] || null
+    }));
+
+    // Filter by min rating
+    if (this.state.minRating > 0) {
+      list = list.filter(x => x.eval && x.eval.overall_rating >= this.state.minRating);
+    }
+
+    // Filter by post ready
+    if (this.state.postReadyOnly) {
+      list = list.filter(x => x.eval && x.eval.is_post_ready);
+    }
+
+    // Filter by search query
+    if (this.state.searchQuery) {
+      const q = this.state.searchQuery;
+      list = list.filter(x => {
+        const nameMatch = x.item.file_name.toLowerCase().includes(q);
+        const summaryMatch = x.eval && x.eval.unbiased_summary.toLowerCase().includes(q);
+        return nameMatch || summaryMatch;
+      });
+    }
+
+    // Sort
+    list.sort((a, b) => {
+      const scoreA = a.eval ? a.eval.overall_rating : -1;
+      const scoreB = b.eval ? b.eval.overall_rating : -1;
+
+      switch (this.state.sortBy) {
+        case 'score-desc': return scoreB - scoreA;
+        case 'score-asc': return scoreA - scoreB;
+        case 'attractiveness-desc':
+          return ((b.eval?.technical_breakdown?.attractiveness_score) || 0) - ((a.eval?.technical_breakdown?.attractiveness_score) || 0);
+        case 'facial-desc':
+          return ((b.eval?.technical_breakdown?.facial_clarity_score) || 0) - ((a.eval?.technical_breakdown?.facial_clarity_score) || 0);
+        case 'lighting-desc':
+          return ((b.eval?.technical_breakdown?.lighting_quality_score) || 0) - ((a.eval?.technical_breakdown?.lighting_quality_score) || 0);
+        case 'composition-desc':
+          return ((b.eval?.technical_breakdown?.composition_score) || 0) - ((a.eval?.technical_breakdown?.composition_score) || 0);
+        case 'filename-asc':
+          return a.item.file_name.localeCompare(b.item.file_name);
+        default:
+          return scoreB - scoreA;
+      }
+    });
+
+    return list;
+  }
+
+  renderDashboard() {
+    const container = document.getElementById('cards-grid');
+    if (!container) return;
+
+    const filtered = this.getFilteredImages();
+
+    if (filtered.length === 0) {
+      container.innerHTML = `<div class="empty-state"><p>No photos match the current filters or folder is empty.</p></div>`;
+      return;
+    }
+
+    container.innerHTML = filtered.map(x => renderPhotoCard(x.item, x.eval)).join('');
+  }
+
+  renderLeaderboard() {
+    const tbody = document.getElementById('leaderboard-table-body');
+    if (!tbody) return;
+
+    const evaluatedList = this.state.images
+      .map(img => ({ item: img, eval: this.state.evaluations[img.file_path] }))
+      .filter(x => x.eval !== undefined && x.eval !== null);
+
+    evaluatedList.sort((a, b) => b.eval.overall_rating - a.eval.overall_rating);
+
+    if (evaluatedList.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="10" class="empty-state">No evaluated photos available yet. Run batch analysis to populate leaderboard.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = evaluatedList.map((x, idx) => renderLeaderboardRow(x.item, x.eval, idx)).join('');
+  }
+
+  openModal(encodedFilePath) {
+    const filePath = decodeURIComponent(encodedFilePath);
+    this.state.currentModalPath = filePath;
+    const item = this.state.images.find(x => x.file_path === filePath);
+    const evaluation = this.state.evaluations[filePath];
+
+    if (!item) return;
+
+    const modal = document.getElementById('detail-modal');
+    document.getElementById('modal-img').src = `/api/image?path=${encodeURIComponent(filePath)}`;
+    document.getElementById('modal-filename').innerText = item.file_name;
+    document.getElementById('modal-filepath').innerText = item.file_path;
+
+    // Verdict strip
+    const score = evaluation ? evaluation.overall_rating : null;
+    const verdictStrip = document.getElementById('modal-verdict-strip');
+    const verdictEmoji = document.getElementById('modal-verdict-emoji');
+    const verdictLabel = document.getElementById('modal-verdict-label');
+    const scoreLarge = document.getElementById('modal-score-large');
+
+    if (score !== null && score !== undefined) {
+      const v = getVerdict(score);
+      verdictStrip.style.borderColor = v.color + '60';
+      verdictStrip.style.background = v.color + '18';
+      verdictEmoji.innerText = v.emoji;
+      verdictLabel.innerText = v.label;
+      verdictLabel.style.color = v.color;
+      scoreLarge.innerText = score.toFixed(1);
+      scoreLarge.style.color = v.color;
+    } else {
+      verdictStrip.style.borderColor = 'rgba(100,116,139,0.4)';
+      verdictStrip.style.background = 'rgba(100,116,139,0.1)';
+      verdictEmoji.innerText = '—';
+      verdictLabel.innerText = 'Not Rated';
+      verdictLabel.style.color = 'var(--text-muted)';
+      scoreLarge.innerText = '—';
+      scoreLarge.style.color = 'var(--text-muted)';
+    }
+
+    // Post-ready badge
+    const postBadge = document.getElementById('modal-post-ready-badge');
+    postBadge.style.display = evaluation && evaluation.is_post_ready ? 'inline-block' : 'none';
+
+    // Main subject details
+    document.getElementById('modal-main-subject-text').innerText =
+      evaluation && evaluation.main_subject_details ? evaluation.main_subject_details : '—';
+
+    // Target status
+    const targetStatus = document.getElementById('modal-target-status');
+    if (evaluation) {
+      targetStatus.innerText = evaluation.contains_target_person
+        ? '✅ Target subject identified & evaluated'
+        : '⚠️ Target subject not detected in frame';
+      targetStatus.style.color = evaluation.contains_target_person ? '#10b981' : '#f59e0b';
+    } else {
+      targetStatus.innerText = 'Awaiting evaluation';
+      targetStatus.style.color = '#9ca3af';
+    }
+
+    // Subscores
+    const tech = evaluation ? evaluation.technical_breakdown : {};
+    const aScore = tech.attractiveness_score || 0;
+    const fScore = tech.facial_clarity_score  || 0;
+    const lScore = tech.lighting_quality_score || 0;
+    const cScore = tech.composition_score      || 0;
+
+    const setBar = (valId, barId, val, color) => {
+      const el = document.getElementById(valId);
+      const bar = document.getElementById(barId);
+      if (el) el.innerText = evaluation ? `${val.toFixed(1)} / 10` : '—';
+      if (el && evaluation) el.style.color = val >= 7.8 ? '#10b981' : val >= 5.0 ? '#f59e0b' : '#f87171';
+      if (bar) bar.style.width = evaluation ? `${val * 10}%` : '0%';
+      if (bar && color) bar.style.background = color;
+    };
+
+    setBar('modal-attractiveness-val', 'modal-attractiveness-bar', aScore, 'linear-gradient(90deg,#ec4899,#8b5cf6)');
+    setBar('modal-facial-val',         'modal-facial-bar',         fScore, scoreBarColor(fScore));
+    setBar('modal-lighting-val',       'modal-lighting-bar',       lScore, scoreBarColor(lScore));
+    setBar('modal-comp-val',           'modal-comp-bar',           cScore, scoreBarColor(cScore));
+
+    // Flaws list
+    const flawsList = document.getElementById('modal-flaws-list');
+    const flaws = tech.key_technical_flaws || [];
+    if (evaluation && flaws.length > 0) {
+      flawsList.innerHTML = flaws.map(fl => `<li>${escapeHtml(fl)}</li>`).join('');
+    } else if (evaluation) {
+      flawsList.innerHTML = `<li style="color:var(--text-muted);">No significant flaws noted.</li>`;
+    } else {
+      flawsList.innerHTML = `<li style="color:var(--text-dim);">Awaiting evaluation…</li>`;
+    }
+
+    // Summary & Improvements
+    document.getElementById('modal-summary-text').innerText =
+      evaluation ? evaluation.unbiased_summary : 'This photo has not been rated yet.';
+    document.getElementById('modal-improvements-text').innerText =
+      evaluation ? evaluation.actionable_improvements : 'Click "Rate / Re-Rate Photo" above to evaluate.';
+
+    modal.classList.add('active');
+  }
+
+  async analyzeSinglePhoto(encodedFilePath) {
+    const filePath = decodeURIComponent(encodedFilePath);
+    const item = this.state.images.find(x => x.file_path === filePath);
+    if (!item) return;
+
+    // Show card loading overlay
+    const cardId = 'card-' + md5(filePath);
+    const cardEl = document.getElementById(cardId);
+    let overlay = null;
+
+    if (cardEl) {
+      overlay = document.createElement('div');
+      overlay.className = 'card-loading-overlay';
+      overlay.innerHTML = '<div class="spinner"></div><span>Evaluating photo...</span>';
+      cardEl.appendChild(overlay);
+    }
+
+    try {
+      const res = await fetch('/api/analyze-single', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file_path: item.file_path,
+          target_cue: this.state.targetCue,
+          model_name: this.state.selectedModel,
+          max_dimension: this.state.maxDimension,
+        }),
+      });
+
+      const evalResult = await res.json();
+      this.state.evaluations[item.file_path] = evalResult;
+
+      this.renderDashboard();
+      this.renderQueue();
+      this.renderLeaderboard();
+
+      if (this.state.currentModalPath === filePath) {
+        this.openModal(encodedFilePath);
+      }
+    } catch (err) {
+      alert(`Error analyzing photo '${item.file_name}': ${err.message}`);
+    } finally {
+      if (overlay && overlay.parentNode) {
+        overlay.parentNode.removeChild(overlay);
+      }
+    }
+  }
+
+  async analyzeCurrentModalPhoto() {
+    if (this.state.currentModalPath) {
+      const btn = document.getElementById('modal-analyze-btn');
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>⏳ Rating... this may take 30–90s</span>';
+      }
+      await this.analyzeSinglePhoto(encodeURIComponent(this.state.currentModalPath));
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<span>⚡ Rate / Re-Rate Photo</span>';
+      }
+    }
+  }
+
+  closeModal() {
+    this.state.currentModalPath = null;
+    document.getElementById('detail-modal').classList.remove('active');
+  }
+
+  async handleExportCSV() {
+    const resultsList = Object.values(this.state.evaluations);
+    if (resultsList.length === 0) {
+      alert('No evaluation results available to export yet. Run batch analysis first.');
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/export-csv', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ results: resultsList }),
+      });
+
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `photo_evaluations_leaderboard_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) {
+      alert(`CSV Export failed: ${err.message}`);
+    }
+  }
+}
+
+// Instantiate on load
+document.addEventListener('DOMContentLoaded', () => {
+  window.appInstance = new PhotoRaterApp();
+});

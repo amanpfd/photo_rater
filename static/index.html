@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Photo Rater AI — Brutally Honest Photo Quality Judge</title>
+  <meta name="description" content="Local AI-powered photo curation engine. Honest, unbiased, real-world ratings for your photos using local Ollama vision models.">
+  <link rel="stylesheet" href="/static/css/styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400;0,14..32,500;0,14..32,600;0,14..32,700;0,14..32,800;1,14..32,400&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <!-- App Header Toolbar -->
+  <header class="app-header">
+    <div class="header-container">
+      <div class="brand-title">
+        <h1>📸 Photo Rater AI</h1>
+        <span class="brand-badge">No Sugarcoating</span>
+      </div>
+
+      <div class="header-controls">
+        <!-- Ollama Service Status -->
+        <div class="status-pill" id="status-pill">
+          <span class="status-dot offline" id="status-dot"></span>
+          <span id="status-text">Connecting to Ollama...</span>
+        </div>
+
+        <!-- Vision Model Selection -->
+        <div class="control-group">
+          <label for="model-select">Model:</label>
+          <select id="model-select" class="select-input">
+            <option value="gemma4:latest">gemma4:latest</option>
+          </select>
+        </div>
+
+        <!-- Target Person Visual Cue -->
+        <div class="control-group">
+          <label for="target-cue-input">Focus On:</label>
+          <input type="text" id="target-cue-input" class="text-input" placeholder="e.g. person in blue shirt" style="width: 175px;">
+        </div>
+
+        <!-- Preprocessing Resolution Slider -->
+        <div class="control-group">
+          <label for="max-dim-slider">Max Res:</label>
+          <input type="range" id="max-dim-slider" class="range-slider" min="600" max="1920" step="128" value="1024">
+          <span id="max-dim-val" style="font-size: 0.8rem; color: var(--text-muted); min-width:48px;">1024px</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Layout Main Container -->
+  <main class="main-layout">
+
+    <!-- Direct Local Folder Scanner Banner -->
+    <section class="folder-scanner-banner">
+      <form id="scan-folder-form" onsubmit="event.preventDefault(); window.appInstance.handleScanFolder();">
+        <div class="scanner-row">
+          <input
+            type="text"
+            id="folder-path-input"
+            class="scanner-input"
+            placeholder="Local folder path (e.g. D:\photos\vacation or C:\Users\Me\Pictures)..."
+            required
+          >
+          <button type="submit" id="scan-folder-btn" class="btn-primary">
+            <span>📁 Scan Folder</span>
+          </button>
+        </div>
+      </form>
+
+      <div class="scanner-meta" id="scanner-meta">
+        <span id="folder-status-msg">Enter a local directory path — photos are read directly from disk. No upload required.</span>
+        <span id="folder-count-badge" style="font-weight: 700; color: #60a5fa;">0 photos loaded</span>
+      </div>
+    </section>
+
+    <!-- Tab Navigation -->
+    <nav class="tabs-nav">
+      <button class="tab-btn active" id="tab-dashboard-btn" onclick="window.appInstance.switchTab('dashboard')">
+        <span>✨ Curation Dashboard</span>
+      </button>
+      <button class="tab-btn" id="tab-queue-btn" onclick="window.appInstance.switchTab('queue')">
+        <span>⚡ Batch Processing</span>
+      </button>
+      <button class="tab-btn" id="tab-leaderboard-btn" onclick="window.appInstance.switchTab('leaderboard')">
+        <span>🏆 Ranked Leaderboard</span>
+      </button>
+    </nav>
+
+    <!-- TAB 1: Curation Dashboard -->
+    <section id="view-dashboard" class="tab-content active">
+      <!-- Filter & Sort Bar -->
+      <div class="filter-bar">
+        <!-- Min Score Slider -->
+        <div class="filter-group">
+          <label for="min-rating-slider">Min Score:</label>
+          <input type="range" id="min-rating-slider" class="range-slider" min="0" max="10" step="0.5" value="0">
+          <span id="min-rating-val" style="font-weight: 700; color: #60a5fa; min-width: 28px;">0.0</span>
+        </div>
+
+        <!-- Post Ready Filter Toggle -->
+        <div class="filter-group">
+          <label style="cursor: pointer; display: flex; align-items: center; gap: 0.4rem; user-select: none;">
+            <input type="checkbox" id="post-ready-check">
+            <span>Post-Ready Only</span>
+          </label>
+        </div>
+
+        <!-- Sorting Dropdown -->
+        <div class="filter-group">
+          <label for="sort-select">Sort:</label>
+          <select id="sort-select" class="select-input">
+            <option value="score-desc">Overall Score ↓</option>
+            <option value="score-asc">Overall Score ↑</option>
+            <option value="attractiveness-desc">Attractiveness ↓</option>
+            <option value="facial-desc">Facial Clarity ↓</option>
+            <option value="lighting-desc">Lighting ↓</option>
+            <option value="composition-desc">Composition ↓</option>
+            <option value="filename-asc">Filename A–Z</option>
+          </select>
+        </div>
+
+        <!-- Search input -->
+        <input type="text" id="search-input" class="search-input" placeholder="🔍 Search filename or feedback...">
+      </div>
+
+      <!-- Photos Cards Grid -->
+      <div class="cards-grid" id="cards-grid">
+        <div class="empty-state">
+          <p>📁 No folder loaded yet.<br>Enter a local folder path above to begin.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Batch Processing Queue -->
+    <section id="view-queue" class="tab-content">
+      <div class="progress-card">
+        <div class="progress-header">
+          <div>
+            <h3 style="font-size: 1rem; font-weight: 800;">Batch Inference Engine</h3>
+            <p id="queue-status-text" style="font-size: 0.82rem; color: var(--text-muted); margin-top: 0.2rem;">
+              Scan a folder first, then start batch rating.
+            </p>
+          </div>
+
+          <div style="display: flex; gap: 0.5rem; align-items: center;">
+            <button id="start-batch-btn" class="btn-primary" onclick="window.appInstance.startBatchAnalysis()">
+              <span>▶ Start Batch</span>
+            </button>
+            <button id="pause-batch-btn" class="btn-secondary" onclick="window.appInstance.togglePauseBatch()" disabled>
+              <span>⏸ Pause</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="progress-bar-container">
+          <div class="progress-bar-fill" id="batch-progress-fill"></div>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--text-muted);">
+          <span id="batch-count-text">0 / 0 Evaluated</span>
+          <span id="batch-percentage-text">0%</span>
+        </div>
+      </div>
+
+      <!-- Live Queue Feed -->
+      <div class="cards-grid" id="queue-cards-grid">
+        <div class="empty-state">
+          <p>No batch running. Scan a folder and press Start Batch.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Ranked Leaderboard & Export -->
+    <section id="view-leaderboard" class="tab-content">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+        <div>
+          <h3 style="font-size: 1rem; font-weight: 800;">Ranked Leaderboard</h3>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.15rem;">Sorted by real-world overall score. Click any row to open full detail.</p>
+        </div>
+        <button id="export-csv-btn" class="btn-primary" onclick="window.appInstance.handleExportCSV()">
+          <span>📥 Export to CSV</span>
+        </button>
+      </div>
+
+      <div class="table-container">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:40px;">#</th>
+              <th style="width:60px;">Photo</th>
+              <th>Filename</th>
+              <th>Score &amp; Verdict</th>
+              <th>Post Ready</th>
+              <th>Appeal</th>
+              <th>Clarity</th>
+              <th>Lighting</th>
+              <th>Framing</th>
+              <th>Honest Summary</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboard-table-body">
+            <tr>
+              <td colspan="10" class="empty-state">No evaluated photos yet. Run Batch or rate individual photos.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Interactive Detail Modal Window -->
+  <div class="modal-overlay" id="detail-modal" onclick="if(event.target === this) window.appInstance.closeModal();">
+    <div class="modal-card">
+      <button class="modal-close-btn" onclick="window.appInstance.closeModal()">&#x2715;</button>
+      
+      <!-- Left Column: Large Image Preview -->
+      <div class="modal-img-column">
+        <img id="modal-img" src="" alt="Photo Preview">
+      </div>
+
+      <!-- Right Column: Structured Feedback Breakdown -->
+      <div class="modal-info-column">
+        <!-- Top: Filename + Score + Action -->
+        <div>
+          <h2 id="modal-filename" class="modal-title">IMG_1042.JPG</h2>
+          <p id="modal-filepath" style="font-size: 0.72rem; color: var(--text-dim); word-break: break-all; margin-top: 0.2rem;"></p>
+
+          <!-- Verdict Strip -->
+          <div id="modal-verdict-strip" class="modal-verdict-strip" style="border-color: rgba(100,116,139,0.4); background: rgba(100,116,139,0.1); margin-top: 0.75rem;">
+            <div>
+              <div id="modal-verdict-emoji" style="font-size: 1.4rem; line-height: 1;">—</div>
+              <div id="modal-verdict-label" style="font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); margin-top: 0.2rem;">Not Rated</div>
+            </div>
+            <div style="text-align: right;">
+              <div id="modal-score-large" style="font-size: 2.4rem; font-weight: 900; line-height: 1; color: var(--text-muted);">—</div>
+              <div style="font-size: 0.65rem; color: var(--text-dim);">out of 10</div>
+            </div>
+          </div>
+
+          <!-- Post Ready + Analyze Btn -->
+          <div style="display: flex; gap: 0.5rem; margin-top: 0.75rem; align-items: center; flex-wrap: wrap;">
+            <span id="modal-post-ready-badge" class="card-badge-post" style="position:static; display: none;">✅ POST READY</span>
+            <button id="modal-analyze-btn" class="btn-primary" style="flex:1; padding: 0.5rem 1rem; font-size: 0.82rem; justify-content: center;" onclick="window.appInstance.analyzeCurrentModalPhoto()">
+              <span>⚡ Rate / Re-Rate Photo</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Main Subject Evaluated -->
+        <div class="feedback-section-box">
+          <span class="feedback-section-title">Subject Identified</span>
+          <span id="modal-main-subject-text" style="font-size: 0.82rem; color: #93c5fd; font-weight: 500;">—</span>
+        </div>
+
+        <!-- Target Person Verification -->
+        <div class="feedback-section-box">
+          <span class="feedback-section-title">Target Verification</span>
+          <span id="modal-target-status" style="font-size: 0.85rem; font-weight: 600; color: var(--text-muted);">Pending evaluation</span>
+        </div>
+
+        <!-- Sub-scores breakdown -->
+        <div class="feedback-section-box">
+          <span class="feedback-section-title">Score Breakdown</span>
+          
+          <div class="metric-row" style="margin-top: 0.3rem;">
+            <span style="color: #f472b6; font-weight: 600;">Real-World Appeal</span>
+            <span id="modal-attractiveness-val" style="font-weight: 800; color: #f472b6;">—</span>
+          </div>
+          <div class="metric-bar-bg" style="max-width: 100%; margin: 0 0 0.4rem 0;"><div id="modal-attractiveness-bar" class="metric-bar-fill" style="background: linear-gradient(90deg, #ec4899, #8b5cf6); width: 0%;"></div></div>
+
+          <div class="metric-row">
+            <span>Facial Clarity</span>
+            <span id="modal-facial-val" style="font-weight: 700;">—</span>
+          </div>
+          <div class="metric-bar-bg" style="max-width: 100%; margin: 0 0 0.4rem 0;"><div id="modal-facial-bar" class="metric-bar-fill" style="width: 0%;"></div></div>
+
+          <div class="metric-row">
+            <span>Lighting Quality</span>
+            <span id="modal-lighting-val" style="font-weight: 700;">—</span>
+          </div>
+          <div class="metric-bar-bg" style="max-width: 100%; margin: 0 0 0.4rem 0;"><div id="modal-lighting-bar" class="metric-bar-fill" style="width: 0%;"></div></div>
+
+          <div class="metric-row">
+            <span>Composition</span>
+            <span id="modal-comp-val" style="font-weight: 700;">—</span>
+          </div>
+          <div class="metric-bar-bg" style="max-width: 100%; margin: 0;"><div id="modal-comp-bar" class="metric-bar-fill" style="width: 0%;"></div></div>
+        </div>
+
+        <!-- Observed Technical Flaws -->
+        <div class="feedback-section-box" style="border-left: 3px solid #ef4444;">
+          <span class="feedback-section-title">Identified Flaws</span>
+          <ul id="modal-flaws-list" class="flaws-list">
+            <li style="color: var(--text-dim);">Awaiting evaluation…</li>
+          </ul>
+        </div>
+
+        <!-- Honest Evaluation Summary -->
+        <div class="feedback-section-box" style="border-left: 3px solid #3b82f6;">
+          <span class="feedback-section-title">Honest Assessment</span>
+          <p id="modal-summary-text" style="font-size: 0.82rem; color: var(--text-main); line-height: 1.5;"></p>
+        </div>
+
+        <!-- Actionable Improvements -->
+        <div class="feedback-section-box" style="border-left: 3px solid #10b981;">
+          <span class="feedback-section-title">How to Fix It</span>
+          <p id="modal-improvements-text" style="font-size: 0.82rem; color: var(--text-main); line-height: 1.5;"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- JavaScript App Logic -->
+  <script src="/static/js/components.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
