@@ -94,6 +94,135 @@ class PhotoRaterApp {
         this.renderDashboard();
       });
     }
+
+    // The native picker listener has been replaced by triggerNativeFolderPicker() via backend
+  }
+
+  async triggerNativeFolderPicker() {
+    try {
+      const btn = document.querySelector('.scanner-browse-btn');
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = '⏳';
+      }
+
+      const res = await fetch('/api/pick-folder-native');
+      const data = await res.json();
+      
+      if (data.success && data.folder_path) {
+        document.getElementById('folder-path-input').value = data.folder_path;
+        this.handleScanFolder();
+      } else if (data.error && data.error !== 'No folder selected') {
+        console.error('Error picking folder:', data.error);
+      }
+    } catch (err) {
+      console.error('Failed to trigger native folder picker:', err);
+    } finally {
+      const btn = document.querySelector('.scanner-browse-btn');
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '📂';
+      }
+    }
+  }
+
+  async openFolderBrowserModal() {
+    const currentInput = document.getElementById('folder-path-input').value.trim();
+    const modal = document.getElementById('folder-picker-modal');
+    modal.classList.add('active');
+    await this.fetchDirectoryBrowser(currentInput || '');
+  }
+
+  closeFolderBrowserModal() {
+    document.getElementById('folder-picker-modal').classList.remove('active');
+  }
+
+  browseEncodedPath(encodedPath) {
+    const rawPath = decodeURIComponent(encodedPath);
+    this.fetchDirectoryBrowser(rawPath);
+  }
+
+  async fetchDirectoryBrowser(targetPath) {
+    const dirListEl = document.getElementById('picker-dir-list');
+    const pathInputEl = document.getElementById('picker-current-path');
+    const drivesRowEl = document.getElementById('picker-drives-row');
+    const upBtn = document.getElementById('picker-up-btn');
+
+    dirListEl.innerHTML = `<div class="empty-state" style="padding:1rem;">Loading directories...</div>`;
+
+    try {
+      const res = await fetch('/api/browse-directory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ current_path: targetPath }),
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        this.state.pickerCurrentPath = data.current_path;
+        this.state.pickerParentPath = data.parent_path;
+        pathInputEl.value = data.current_path;
+        upBtn.disabled = !data.parent_path;
+
+        // Render Drives
+        if (data.drives && data.drives.length > 0) {
+          drivesRowEl.innerHTML = data.drives.map(drive => {
+            const encDrive = encodeURIComponent(drive);
+            const isActive = data.current_path.toUpperCase().startsWith(drive.substring(0, 2).toUpperCase());
+            return `<button type="button" class="drive-pill ${isActive ? 'active' : ''}" onclick="window.appInstance.browseEncodedPath('${encDrive}')">
+              💾 ${drive}
+            </button>`;
+          }).join('');
+        }
+
+        // Render directories list
+        if (data.directories && data.directories.length > 0) {
+          dirListEl.innerHTML = data.directories.map(dir => {
+            const encPath = encodeURIComponent(dir.path);
+            return `
+              <div class="picker-dir-item"
+                onclick="window.appInstance.browseEncodedPath('${encPath}')"
+                ondblclick="window.appInstance.selectEncodedFolderFromPicker('${encPath}')"
+                title="Single-click to open · Double-click to select">
+                <span style="display:flex; align-items:center; gap:0.5rem; font-weight:600;">
+                  <span>📁</span>
+                  <span>${escapeHtml(dir.name)}</span>
+                </span>
+                <span style="font-size:0.75rem; color:var(--text-dim);">${dir.has_subdirs ? '▶' : ''}</span>
+              </div>
+            `;
+          }).join('');
+        } else {
+          dirListEl.innerHTML = `<div class="empty-state" style="padding:1.5rem;">No subdirectories here.<br><span style="color:var(--text-muted); font-size:0.8rem;">Click <strong>Select This Folder</strong> below to use the current path.</span></div>`;
+        }
+      } else {
+        dirListEl.innerHTML = `<div class="empty-state" style="color:#f87171; padding:1rem;">Error: ${data.error}</div>`;
+      }
+    } catch (err) {
+      dirListEl.innerHTML = `<div class="empty-state" style="color:#f87171; padding:1rem;">Failed to browse directory: ${err.message}</div>`;
+    }
+  }
+
+  async navigateFolderBrowserUp() {
+    if (this.state.pickerParentPath) {
+      await this.fetchDirectoryBrowser(this.state.pickerParentPath);
+    }
+  }
+
+  selectCurrentFolderFromPicker() {
+    if (this.state.pickerCurrentPath) {
+      document.getElementById('folder-path-input').value = this.state.pickerCurrentPath;
+      this.closeFolderBrowserModal();
+      this.handleScanFolder();
+    }
+  }
+
+  selectEncodedFolderFromPicker(encodedPath) {
+    const path = decodeURIComponent(encodedPath);
+    document.getElementById('folder-path-input').value = path;
+    this.state.pickerCurrentPath = path;
+    this.closeFolderBrowserModal();
+    this.handleScanFolder();
   }
 
   async checkHealth() {

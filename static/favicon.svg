@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <!-- Background Gradient -->
+    <radialGradient id="bgGlow" cx="50%" cy="50%" r="50%" fx="30%" fy="30%">
+      <stop offset="0%" stop-color="#1e293b" />
+      <stop offset="100%" stop-color="#090d16" />
+    </radialGradient>
+    
+    <!-- Outer Ring Gradient -->
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60a5fa" />
+      <stop offset="50%" stop-color="#a855f7" />
+      <stop offset="100%" stop-color="#ec4899" />
+    </linearGradient>
+
+    <!-- Lens Flare Gradient -->
+    <radialGradient id="lensReflect" cx="35%" cy="35%" r="60%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.8" />
+      <stop offset="40%" stop-color="#60a5fa" stop-opacity="0.3" />
+      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Inner Aperture Glow -->
+    <radialGradient id="apertureGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="60%" stop-color="#3b82f6" />
+      <stop offset="100%" stop-color="#1e1b4b" />
+    </radialGradient>
+
+    <!-- Filter Shadow -->
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="12" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <!-- Outer Rounded Square Background -->
+  <rect x="16" y="16" width="480" height="480" rx="120" fill="url(#bgGlow)" stroke="url(#ringGrad)" stroke-width="12" filter="url(#glow)" />
+
+  <!-- Camera Body Scaffolding -->
+  <path d="M 140 180 L 180 140 L 332 140 L 372 180 Z" fill="url(#ringGrad)" opacity="0.85" />
+  <rect x="80" y="180" width="352" height="230" rx="40" fill="#0f172a" stroke="rgba(255,255,255,0.15)" stroke-width="6" />
+
+  <!-- Flash Light Pill -->
+  <circle cx="380" cy="220" r="14" fill="#f59e0b" filter="url(#glow)" />
+
+  <!-- Outer Lens Ring -->
+  <circle cx="256" cy="295" r="95" fill="#1e293b" stroke="url(#ringGrad)" stroke-width="10" />
+
+  <!-- Aperture Iris -->
+  <circle cx="256" cy="295" r="75" fill="url(#apertureGlow)" />
+
+  <!-- Aperture Blades -->
+  <path d="M 256 220 L 290 270 L 240 290 Z" fill="#090d16" opacity="0.4" />
+  <path d="M 331 295 L 281 329 L 261 279 Z" fill="#090d16" opacity="0.4" />
+  <path d="M 256 370 L 222 320 L 272 300 Z" fill="#090d16" opacity="0.4" />
+  <path d="M 181 295 L 231 261 L 251 311 Z" fill="#090d16" opacity="0.4" />
+
+  <!-- Center Eye / Lens Core -->
+  <circle cx="256" cy="295" r="32" fill="#0f172a" stroke="#60a5fa" stroke-width="4" />
+  <circle cx="256" cy="295" r="16" fill="#10b981" />
+
+  <!-- Glass Lens Reflection -->
+  <ellipse cx="230" cy="265" rx="35" ry="20" fill="url(#lensReflect)" transform="rotate(-30 230 265)" />
+</svg>

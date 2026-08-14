@@ -47,6 +47,101 @@ def scan_local_directory(folder_path: str):
     return normalized_path, images
 
 
+def get_available_drives() -> list[str]:
+    """Returns available Windows drives or root mounts."""
+    drives = []
+    if os.name == "nt":
+        import string
+        from ctypes import windll
+
+        bitmask = windll.kernel32.GetLogicalDrives()
+        for letter in string.ascii_uppercase:
+            if bitmask & 1:
+                drives.append(f"{letter}:\\")
+            bitmask >>= 1
+    else:
+        drives.append("/")
+    return drives
+
+
+def browse_local_directory(path: str | None = None):
+    """Browses child directories for folder selection modal."""
+    if not path or not path.strip():
+        current_path = os.getcwd()
+    else:
+        current_path = os.path.abspath(path.strip())
+
+    if not os.path.exists(current_path):
+        current_path = os.getcwd()
+
+    parent_path = os.path.dirname(current_path)
+    if parent_path == current_path:
+        parent_path = None
+
+    directories = []
+    try:
+        with os.scandir(current_path) as entries:
+            for entry in entries:
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        # Check if has subdirectories
+                        has_sub = False
+                        try:
+                            with os.scandir(entry.path) as sub_entries:
+                                for sub in sub_entries:
+                                    if sub.is_dir(follow_symlinks=False):
+                                        has_sub = True
+                                        break
+                        except Exception:
+                            has_sub = False
+
+                        directories.append(
+                            {
+                                "name": entry.name,
+                                "path": os.path.normpath(entry.path),
+                                "has_subdirs": has_sub,
+                            }
+                        )
+                except Exception:
+                    continue
+    except Exception as e:
+        pass
+
+    directories.sort(key=lambda x: x["name"].lower())
+    drives = get_available_drives()
+
+    return {
+        "success": True,
+        "current_path": current_path,
+        "parent_path": parent_path,
+        "directories": directories,
+        "drives": drives,
+    }
+
+
+def resolve_local_folder_path(folder_name: str) -> str:
+    """Resolves relative directory name selected via webkitdirectory to absolute local disk path."""
+    name = folder_name.strip()
+    if os.path.isabs(name) and os.path.exists(name):
+        return os.path.normpath(name)
+
+    # Search locations
+    search_roots = [
+        os.path.dirname(os.getcwd()), # e.g. d:\photos
+        os.getcwd(),                  # e.g. d:\photos\photo_rater
+        os.path.expanduser("~/Pictures"),
+        os.path.expanduser("~"),
+    ]
+
+    for root in search_roots:
+        candidate = os.path.join(root, name)
+        if os.path.exists(candidate) and os.path.isdir(candidate):
+            return os.path.normpath(candidate)
+
+    # Fallback to current working directory child or absolute path
+    return os.path.abspath(name)
+
+
 def preprocess_and_encode_image(
     file_path: str, max_dimension: int = 1024
 ) -> tuple[bytes, str]:

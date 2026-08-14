@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Photo Rater AI — Brutally Honest Photo Quality Judge</title>
   <meta name="description" content="Local AI-powered photo curation engine. Honest, unbiased, real-world ratings for your photos using local Ollama vision models.">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="alternate icon" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/css/styles.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,7 +18,8 @@
   <header class="app-header">
     <div class="header-container">
       <div class="brand-title">
-        <h1>📸 Photo Rater AI</h1>
+        <img src="/static/favicon.svg" alt="Logo" style="width: 28px; height: 28px; border-radius: 6px;">
+        <h1>Photo Rater AI</h1>
         <span class="brand-badge">No Sugarcoating</span>
       </div>
 
@@ -58,15 +61,19 @@
     <section class="folder-scanner-banner">
       <form id="scan-folder-form" onsubmit="event.preventDefault(); window.appInstance.handleScanFolder();">
         <div class="scanner-row">
-          <input
-            type="text"
-            id="folder-path-input"
-            class="scanner-input"
-            placeholder="Local folder path (e.g. D:\photos\vacation or C:\Users\Me\Pictures)..."
-            required
-          >
+          <div class="scanner-input-wrapper">
+            <button type="button" class="scanner-browse-btn" onclick="window.appInstance.triggerNativeFolderPicker()" title="Browse folders using native OS picker">
+              📂
+            </button>
+            <input
+              type="text"
+              id="folder-path-input"
+              class="scanner-input"
+              placeholder="Type a path or click 📂 to browse (e.g. D:\photos\vacation)..."
+            >
+          </div>
           <button type="submit" id="scan-folder-btn" class="btn-primary">
-            <span>📁 Scan Folder</span>
+            <span>⚡ Scan &amp; Load</span>
           </button>
         </div>
       </form>
@@ -311,6 +318,46 @@
           <span class="feedback-section-title">How to Fix It</span>
           <p id="modal-improvements-text" style="font-size: 0.82rem; color: var(--text-main); line-height: 1.5;"></p>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Folder Browser Modal -->
+  <div class="modal-overlay" id="folder-picker-modal" onclick="if(event.target === this) window.appInstance.closeFolderBrowserModal();">
+    <div class="modal-card" style="max-width: 680px; grid-template-columns: 1fr; padding: 1.5rem;">
+      <button class="modal-close-btn" onclick="window.appInstance.closeFolderBrowserModal()">&times;</button>
+      
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <div>
+          <h3 style="font-size: 1.1rem; font-weight: 800; display: flex; align-items: center; gap: 0.5rem;">
+            <span>📂 Local Directory Browser</span>
+          </h3>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.2rem;">Navigate local subfolders and select directory to scan.</p>
+        </div>
+      </div>
+
+      <!-- Drive selection pills -->
+      <div id="picker-drives-row" style="display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.85rem;"></div>
+
+      <!-- Current path breadcrumb & parent button -->
+      <div style="display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.85rem;">
+        <button id="picker-up-btn" class="btn-secondary" style="padding: 0.4rem 0.75rem; font-size: 0.8rem;" onclick="window.appInstance.navigateFolderBrowserUp()">
+          <span>⬆️ Up</span>
+        </button>
+        <input type="text" id="picker-current-path" class="scanner-input" style="font-size: 0.82rem; padding: 0.45rem 0.75rem;" readonly>
+      </div>
+
+      <!-- Directories List Box -->
+      <div id="picker-dir-list" style="background: rgba(9, 13, 22, 0.9); border: 1px solid var(--border-color); border-radius: var(--radius-md); max-height: 280px; overflow-y: auto; padding: 0.5rem; display: flex; flex-direction: column; gap: 0.25rem;">
+        <div class="empty-state" style="padding: 1.5rem;">Loading directory list...</div>
+      </div>
+
+      <!-- Action buttons -->
+      <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.25rem;">
+        <button class="btn-secondary" onclick="window.appInstance.closeFolderBrowserModal()">Cancel</button>
+        <button class="btn-primary" onclick="window.appInstance.selectCurrentFolderFromPicker()">
+          <span>✅ Select This Folder</span>
+        </button>
       </div>
     </div>
   </div>

@@ -12,12 +12,21 @@ from models import (
     AnalyzeSingleRequest,
     BatchAnalyzeRequest,
     ExportCSVRequest,
+    BrowseDirectoryRequest,
+    BrowseDirectoryResponse,
+    ResolveFolderRequest,
+    ResolveFolderResponse,
     HealthCheckResponse,
     PhotoEvaluationResult,
     ScanFolderRequest,
     ScanFolderResponse,
 )
-from utils import export_results_to_csv_bytes, scan_local_directory
+from utils import (
+    browse_local_directory,
+    export_results_to_csv_bytes,
+    resolve_local_folder_path,
+    scan_local_directory,
+)
 
 app = FastAPI(
     title="Objective Photo Analyzer & Quality Curation Engine",
@@ -99,6 +108,62 @@ async def scan_folder(req: ScanFolderRequest):
             total_images=0,
             error=str(e),
         )
+
+
+@app.post("/api/browse-directory", response_model=BrowseDirectoryResponse)
+async def browse_directory(req: BrowseDirectoryRequest):
+    """Lists subdirectories for the interactive directory picker modal."""
+    try:
+        data = browse_local_directory(req.current_path)
+        return BrowseDirectoryResponse(**data)
+    except Exception as e:
+        return BrowseDirectoryResponse(
+            success=False,
+            current_path=req.current_path or "",
+            error=str(e),
+        )
+
+
+@app.post("/api/resolve-folder", response_model=ResolveFolderResponse)
+async def resolve_folder(req: ResolveFolderRequest):
+    """Resolves relative directory name to absolute local disk path."""
+    try:
+        abs_path = resolve_local_folder_path(req.folder_name)
+        return ResolveFolderResponse(success=True, resolved_path=abs_path)
+    except Exception as e:
+        return ResolveFolderResponse(success=False, resolved_path="", error=str(e))
+
+
+@app.get("/api/pick-folder-native")
+async def pick_folder_native():
+    """Opens a native OS folder picker dialog via a subprocess and returns the selected path."""
+    import subprocess
+    import sys
+    try:
+        # We run this in a subprocess to avoid blocking the FastAPI event loop 
+        # and to ensure tkinter runs safely in the main thread of its own process.
+        script = (
+            "import tkinter as tk; "
+            "from tkinter import filedialog; "
+            "root = tk.Tk(); "
+            "root.withdraw(); "
+            "root.attributes('-topmost', True); "
+            "path = filedialog.askdirectory(title='Select Folder'); "
+            "print(path if path else '')"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            check=True
+        )
+        folder_path = result.stdout.strip()
+        if folder_path:
+            return {"success": True, "folder_path": os.path.normpath(folder_path)}
+        else:
+            return {"success": False, "error": "No folder selected"}
+    except Exception as e:
+        return {"success": False, "error": str(e)}
 
 
 @app.get("/api/image")

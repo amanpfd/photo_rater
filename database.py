@@ -144,6 +144,8 @@ def row_to_evaluation_result(row: sqlite3.Row) -> PhotoEvaluationResult:
     )
 
     return PhotoEvaluationResult(
+        file_path=row["file_path"],
+        file_name=row["file_name"],
         contains_target_person=bool(row["contains_target_person"]),
         main_subject_details=row["main_subject_details"] or "",
         overall_rating=float(row["overall_rating"]),
@@ -151,6 +153,7 @@ def row_to_evaluation_result(row: sqlite3.Row) -> PhotoEvaluationResult:
         technical_breakdown=tech_breakdown,
         unbiased_summary=row["unbiased_summary"] or "",
         actionable_improvements=row["actionable_improvements"] or "",
+        processed_at=row["evaluated_at"] if "evaluated_at" in row.keys() else None,
     )
 
 
