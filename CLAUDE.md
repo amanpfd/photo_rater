@@ -31,8 +31,11 @@ pip install -r requirements.txt
 
 ### Running the Web Server
 ```powershell
-# Start FastAPI backend server with hot-reloading
-uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+# Run the application server directly
+python main.py
+
+# Optional: Run with hot-reloading for development
+python main.py --reload
 ```
 App will be accessible at: `http://127.0.0.1:8000`
 
@@ -60,7 +63,7 @@ ollama pull gemma4:latest
 
 ```
 photo_rater/
-├── config.py             # System prompt, scoring rubrics, POST_READY_THRESHOLD (7.5), GENERATION_TEMPERATURE (0.0)
+├── config.py             # System prompt, scoring rubrics, POST_READY_THRESHOLD (7.5), GENERATION_TEMPERATURE (0.0), GENERATE_TIMEOUT_SECONDS (300)
 ├── database.py           # SQLite persistence layer (photo_rater.db) for storing ratings & evaluation metadata
 ├── evaluator.py          # OllamaEvaluator wrapper, JSON extractor/parser, score clamping & fallback logic
 ├── main.py               # FastAPI REST endpoints & static file hosting

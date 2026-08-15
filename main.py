@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from config import DEFAULT_VISION_MODEL
+from config import DEFAULT_VISION_MODEL, SERVER_HOST, SERVER_PORT
 from evaluator import OllamaEvaluator
 from models import (
     AnalyzeSingleRequest,
@@ -280,3 +280,40 @@ async def export_csv(payload: dict):
             "Content-Disposition": "attachment; filename=photo_evaluations_leaderboard.csv"
         },
     )
+
+
+if __name__ == "__main__":
+    import argparse
+    import uvicorn
+
+    parser = argparse.ArgumentParser(
+        description="Photo Rater AI — Objective & Unbiased Photo Quality Curation Engine"
+    )
+    parser.add_argument(
+        "--host",
+        type=str,
+        default=SERVER_HOST,
+        help=f"Host interface to bind (default: {SERVER_HOST})",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=SERVER_PORT,
+        help=f"Port number to listen on (default: {SERVER_PORT})",
+    )
+    parser.add_argument(
+        "--reload",
+        action="store_true",
+        help="Enable auto-reload on code changes for development",
+    )
+    args = parser.parse_args()
+
+    print("\n" + "=" * 65)
+    print(" 📸 Photo Rater AI — Starting Web Engine")
+    print(f" 👉 Web Application UI : http://{args.host}:{args.port}")
+    print(f" ⚙️ REST API Docs      : http://{args.host}:{args.port}/docs")
+    print(f" 🤖 Ollama Endpoint    : {evaluator.host}")
+    print("=" * 65 + "\n")
+
+    uvicorn.run("main:app", host=args.host, port=args.port, reload=args.reload)
+

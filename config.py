@@ -1,5 +1,9 @@
 import os
 
+# Server Host & Port Defaults
+SERVER_HOST = os.environ.get("HOST", "127.0.0.1")
+SERVER_PORT = int(os.environ.get("PORT", 8000))
+
 # Ollama Host & Defaults
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 DEFAULT_VISION_MODEL = os.environ.get("DEFAULT_VISION_MODEL", "gemma4:latest")
@@ -9,7 +13,7 @@ DEFAULT_SUBSCORE = 5.0
 POST_READY_THRESHOLD = 7.5
 GENERATION_TEMPERATURE = 0.0
 DEFAULT_MAX_DIMENSION = 1024
-GENERATE_TIMEOUT_SECONDS = 30
+GENERATE_TIMEOUT_SECONDS = int(os.environ.get("GENERATE_TIMEOUT_SECONDS", 300))
 MAX_TARGET_CUE_LENGTH = 200
 
 
