@@ -1,5 +1,6 @@
 import base64
 import datetime
+import hashlib
 import io
 import os
 
@@ -176,6 +177,32 @@ def preprocess_and_encode_image(
         b64_str = base64.b64encode(image_bytes).decode("utf-8")
 
         return image_bytes, b64_str
+
+
+def get_or_create_thumbnail(file_path: str, max_dim: int = 360) -> str:
+    """Generates downscaled JPEG thumbnail and saves to disk cache (.cache/thumbnails/). Returns thumbnail disk path."""
+    if not os.path.exists(file_path):
+        raise FileNotFoundError(f"Image file not found: {file_path}")
+
+    norm_path = os.path.abspath(file_path)
+    mtime = os.path.getmtime(norm_path)
+    key = hashlib.sha1(f"{norm_path}:{mtime}:{max_dim}".encode()).hexdigest()[:16]
+
+    cache_dir = os.path.join(os.path.dirname(__file__), ".cache", "thumbnails")
+    os.makedirs(cache_dir, exist_ok=True)
+    thumb_path = os.path.join(cache_dir, f"{key}.jpg")
+
+    if os.path.exists(thumb_path):
+        return thumb_path
+
+    with Image.open(norm_path) as img:
+        img = ImageOps.exif_transpose(img)
+        if img.mode != "RGB":
+            img = img.convert("RGB")
+        img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+        img.save(thumb_path, format="JPEG", quality=80, optimize=True)
+
+    return thumb_path
 
 
 def export_results_to_csv_bytes(results: list[dict]) -> bytes:

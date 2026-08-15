@@ -25,6 +25,7 @@ from models import (
 from utils import (
     browse_local_directory,
     export_results_to_csv_bytes,
+    get_or_create_thumbnail,
     resolve_local_folder_path,
     scan_local_directory,
 )
@@ -180,6 +181,32 @@ async def pick_folder_native():
         return {"success": False, "error": str(e)}
 
 
+@app.get("/api/thumbnail")
+async def serve_thumbnail(
+    path: str = Query(..., description="Absolute local image path"),
+    size: int = Query(360, description="Max dimension in pixels for thumbnail"),
+):
+    """Generates (or fetches from disk cache) a lightweight thumbnail for grid/table views."""
+    norm_path = os.path.abspath(path)
+
+    if not os.path.exists(norm_path):
+        raise HTTPException(status_code=404, detail=f"Image file not found: {norm_path}")
+
+    if not os.path.isfile(norm_path):
+        raise HTTPException(status_code=400, detail="Requested path is not a file.")
+
+    try:
+        thumb_path = get_or_create_thumbnail(norm_path, max_dim=size)
+        return FileResponse(
+            thumb_path,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "public, max-age=86400, immutable"},
+        )
+    except Exception as e:
+        logger.error("Error generating thumbnail for '%s': %s", norm_path, e)
+        raise HTTPException(status_code=500, detail=f"Thumbnail generation failed: {str(e)}")
+
+
 @app.get("/api/image")
 async def serve_local_image(path: str = Query(..., description="Absolute local image path")):
     """Streams a local image directly from disk for thumbnail and full-res modal previews."""
@@ -195,7 +222,11 @@ async def serve_local_image(path: str = Query(..., description="Absolute local i
     if not mime_type:
         mime_type = "image/jpeg"
 
-    return FileResponse(norm_path, media_type=mime_type)
+    return FileResponse(
+        norm_path,
+        media_type=mime_type,
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 @app.post("/api/analyze-single", response_model=PhotoEvaluationResult)

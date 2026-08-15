@@ -40,7 +40,7 @@ function scoreBarColor(score) {
 }
 
 function renderPhotoCard(imageItem, evaluation) {
-  const imageUrl = `/api/image?path=${encodeURIComponent(imageItem.file_path)}`;
+  const imageUrl = `/api/thumbnail?path=${encodeURIComponent(imageItem.file_path)}&size=360`;
   const isFailed = evaluation && evaluation.success === false;
   const score = (evaluation && !isFailed) ? evaluation.overall_rating : null;
   const hasScore = score !== null && score !== undefined;
@@ -91,8 +91,8 @@ function renderPhotoCard(imageItem, evaluation) {
 
   return `
     <div class="photo-card" id="card-${md5(imageItem.file_path)}" onclick="window.appInstance.openModal('${safePath}')">
-      <div class="card-image-wrap">
-        <img src="${imageUrl}" alt="${escapeHtml(imageItem.file_name)}" loading="lazy">
+      <div class="card-image-wrap skeleton-loader">
+        <img src="${imageUrl}" alt="${escapeHtml(imageItem.file_name)}" loading="lazy" onload="this.classList.add('img-loaded'); this.parentElement.classList.remove('skeleton-loader');" onerror="this.classList.add('img-error'); this.parentElement.classList.remove('skeleton-loader');">
         ${postReadyHtml}
         ${scoreBadgeHtml}
       </div>
@@ -118,7 +118,7 @@ function renderMiniMetric(label, score, barColor) {
 }
 
 function renderLeaderboardRow(imageItem, evaluation, index) {
-  const imageUrl = `/api/image?path=${encodeURIComponent(imageItem.file_path)}`;
+  const imageUrl = `/api/thumbnail?path=${encodeURIComponent(imageItem.file_path)}&size=160`;
   const score = evaluation ? evaluation.overall_rating : 0.0;
   const safePath = encodeURIComponent(imageItem.file_path);
   const tech = evaluation ? evaluation.technical_breakdown : {};
@@ -129,7 +129,11 @@ function renderLeaderboardRow(imageItem, evaluation, index) {
   return `
     <tr onclick="window.appInstance.openModal('${safePath}')" style="cursor:pointer;">
       <td style="font-size:1.1rem; text-align:center;">${rankMedal}</td>
-      <td><img src="${imageUrl}" class="table-thumb" alt="thumb" style="border: 2px solid ${verdict.color}40;"></td>
+      <td>
+        <div class="table-thumb-wrap skeleton-loader" style="width:52px; height:52px; border-radius:var(--radius-md); overflow:hidden;">
+          <img src="${imageUrl}" class="table-thumb" alt="thumb" style="border: 2px solid ${verdict.color}40;" loading="lazy" onload="this.classList.add('img-loaded'); this.parentElement.classList.remove('skeleton-loader');" onerror="this.classList.add('img-error'); this.parentElement.classList.remove('skeleton-loader');">
+        </div>
+      </td>
       <td style="font-weight:600; max-width:140px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(imageItem.file_name)}</td>
       <td>
         <div style="display:flex; align-items:center; gap:0.5rem;">
@@ -151,12 +155,16 @@ function renderLeaderboardRow(imageItem, evaluation, index) {
 }
 
 function md5(str) {
-  let hash = 0;
+  let hash1 = 5381;
+  let hash2 = 0;
   for (let i = 0; i < str.length; i++) {
-    hash = (hash << 5) - hash + str.charCodeAt(i);
-    hash |= 0;
+    const char = str.charCodeAt(i);
+    hash1 = ((hash1 << 5) + hash1) ^ char;
+    hash2 = (hash2 << 5) - hash2 + char;
+    hash1 |= 0;
+    hash2 |= 0;
   }
-  return 'id' + Math.abs(hash);
+  return 'id' + Math.abs(hash1).toString(16) + Math.abs(hash2).toString(16);
 }
 
 function escapeHtml(str) {

@@ -23,6 +23,14 @@ class PhotoRaterApp {
       
       // Active view tab
       activeTab: 'dashboard',
+
+      // Pagination state
+      dashboardPage: 1,
+      dashboardPageSize: 48,
+      queuePage: 1,
+      queuePageSize: 48,
+      leaderboardPage: 1,
+      leaderboardPageSize: 48,
     };
 
     this.init();
@@ -48,6 +56,7 @@ class PhotoRaterApp {
       minRatingSlider.addEventListener('input', (e) => {
         this.state.minRating = parseFloat(e.target.value);
         document.getElementById('min-rating-val').innerText = this.state.minRating.toFixed(1);
+        this.state.dashboardPage = 1;
         this.renderDashboard();
       });
     }
@@ -73,6 +82,7 @@ class PhotoRaterApp {
     if (postReadyCheck) {
       postReadyCheck.addEventListener('change', (e) => {
         this.state.postReadyOnly = e.target.checked;
+        this.state.dashboardPage = 1;
         this.renderDashboard();
       });
     }
@@ -82,6 +92,7 @@ class PhotoRaterApp {
     if (sortSelect) {
       sortSelect.addEventListener('change', (e) => {
         this.state.sortBy = e.target.value;
+        this.state.dashboardPage = 1;
         this.renderDashboard();
       });
     }
@@ -91,6 +102,7 @@ class PhotoRaterApp {
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
         this.state.searchQuery = e.target.value.toLowerCase();
+        this.state.dashboardPage = 1;
         this.renderDashboard();
       });
     }
@@ -287,6 +299,9 @@ class PhotoRaterApp {
         this.state.images = data.images || [];
         this.state.evaluations = data.existing_evaluations || {};
         this.state.queueIndex = 0;
+        this.state.dashboardPage = 1;
+        this.state.queuePage = 1;
+        this.state.leaderboardPage = 1;
 
         const evaluatedCount = Object.keys(this.state.evaluations).length;
         statusMsg.innerText = `Scanned: ${data.folder_path}`;
@@ -367,15 +382,33 @@ class PhotoRaterApp {
 
       this.state.queueIndex++;
       this.updateQueueProgress();
-      this.renderDashboard();
-      this.renderQueue();
-      this.renderLeaderboard();
+      this._scheduleDebouncedBatchRender();
     }
+
+    if (this._batchRenderTimer) {
+      clearTimeout(this._batchRenderTimer);
+      this._batchRenderTimer = null;
+    }
+    this._renderActiveTab();
 
     this.state.isProcessing = false;
     document.getElementById('start-batch-btn').disabled = false;
     document.getElementById('pause-batch-btn').disabled = true;
     this.updateQueueProgress('Batch processing complete!');
+  }
+
+  _scheduleDebouncedBatchRender() {
+    if (this._batchRenderTimer) return;
+    this._batchRenderTimer = setTimeout(() => {
+      this._batchRenderTimer = null;
+      this._renderActiveTab();
+    }, 2500);
+  }
+
+  _renderActiveTab() {
+    if (this.state.activeTab === 'dashboard') this.renderDashboard();
+    if (this.state.activeTab === 'queue') this.renderQueue();
+    if (this.state.activeTab === 'leaderboard') this.renderLeaderboard();
   }
 
   togglePauseBatch() {
@@ -403,19 +436,100 @@ class PhotoRaterApp {
     }
   }
 
+  renderPaginationControls(containerId, currentPage, totalItems, pageSize, onPageChangeName, onPageSizeChangeName) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+
+    if (totalItems === 0) {
+      container.innerHTML = '';
+      return;
+    }
+
+    const totalPages = Math.ceil(totalItems / pageSize) || 1;
+    const startIdx = (currentPage - 1) * pageSize + 1;
+    const endIdx = Math.min(currentPage * pageSize, totalItems);
+
+    container.innerHTML = `
+      <div class="pagination-bar">
+        <div class="pagination-info">
+          Showing <strong>${startIdx}–${endIdx}</strong> of <strong>${totalItems}</strong> photos
+        </div>
+        <div class="pagination-controls">
+          <button class="btn-secondary pagination-btn" ${currentPage <= 1 ? 'disabled' : ''} onclick="window.appInstance.${onPageChangeName}(${currentPage - 1})">
+            ◀ Prev
+          </button>
+          <span class="pagination-page-indicator">Page ${currentPage} of ${totalPages}</span>
+          <button class="btn-secondary pagination-btn" ${currentPage >= totalPages ? 'disabled' : ''} onclick="window.appInstance.${onPageChangeName}(${currentPage + 1})">
+            Next ▶
+          </button>
+          <select class="select-input pagination-size-select" onchange="window.appInstance.${onPageSizeChangeName}(parseInt(this.value, 10))">
+            <option value="24" ${pageSize === 24 ? 'selected' : ''}>24 / page</option>
+            <option value="48" ${pageSize === 48 ? 'selected' : ''}>48 / page</option>
+            <option value="96" ${pageSize === 96 ? 'selected' : ''}>96 / page</option>
+          </select>
+        </div>
+      </div>
+    `;
+  }
+
+  setDashboardPage(page) {
+    this.state.dashboardPage = Math.max(1, page);
+    this.renderDashboard();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  setDashboardPageSize(size) {
+    this.state.dashboardPageSize = size;
+    this.state.dashboardPage = 1;
+    this.renderDashboard();
+  }
+
+  setQueuePage(page) {
+    this.state.queuePage = Math.max(1, page);
+    this.renderQueue();
+  }
+
+  setQueuePageSize(size) {
+    this.state.queuePageSize = size;
+    this.state.queuePage = 1;
+    this.renderQueue();
+  }
+
+  setLeaderboardPage(page) {
+    this.state.leaderboardPage = Math.max(1, page);
+    this.renderLeaderboard();
+  }
+
+  setLeaderboardPageSize(size) {
+    this.state.leaderboardPageSize = size;
+    this.state.leaderboardPage = 1;
+    this.renderLeaderboard();
+  }
+
   renderQueue() {
     const container = document.getElementById('queue-cards-grid');
     if (!container) return;
 
     if (this.state.images.length === 0) {
       container.innerHTML = `<div class="empty-state"><p>No images scanned in folder.</p></div>`;
+      this.renderPaginationControls('queue-pagination', 1, 0, this.state.queuePageSize, 'setQueuePage', 'setQueuePageSize');
       return;
     }
 
-    container.innerHTML = this.state.images.map(img => {
+    const totalPages = Math.ceil(this.state.images.length / this.state.queuePageSize) || 1;
+    if (this.state.queuePage > totalPages) {
+      this.state.queuePage = totalPages;
+    }
+
+    const start = (this.state.queuePage - 1) * this.state.queuePageSize;
+    const pageItems = this.state.images.slice(start, start + this.state.queuePageSize);
+
+    container.innerHTML = pageItems.map(img => {
       const evalRes = this.state.evaluations[img.file_path];
       return renderPhotoCard(img, evalRes);
     }).join('');
+
+    this.renderPaginationControls('queue-pagination', this.state.queuePage, this.state.images.length, this.state.queuePageSize, 'setQueuePage', 'setQueuePageSize');
   }
 
   getFilteredImages() {
@@ -484,10 +598,20 @@ class PhotoRaterApp {
 
     if (filtered.length === 0) {
       container.innerHTML = `<div class="empty-state"><p>No photos match the current filters or folder is empty.</p></div>`;
+      this.renderPaginationControls('dashboard-pagination', 1, 0, this.state.dashboardPageSize, 'setDashboardPage', 'setDashboardPageSize');
       return;
     }
 
-    container.innerHTML = filtered.map(x => renderPhotoCard(x.item, x.eval)).join('');
+    const totalPages = Math.ceil(filtered.length / this.state.dashboardPageSize) || 1;
+    if (this.state.dashboardPage > totalPages) {
+      this.state.dashboardPage = totalPages;
+    }
+
+    const start = (this.state.dashboardPage - 1) * this.state.dashboardPageSize;
+    const pageItems = filtered.slice(start, start + this.state.dashboardPageSize);
+
+    container.innerHTML = pageItems.map(x => renderPhotoCard(x.item, x.eval)).join('');
+    this.renderPaginationControls('dashboard-pagination', this.state.dashboardPage, filtered.length, this.state.dashboardPageSize, 'setDashboardPage', 'setDashboardPageSize');
   }
 
   renderLeaderboard() {
@@ -502,10 +626,20 @@ class PhotoRaterApp {
 
     if (evaluatedList.length === 0) {
       tbody.innerHTML = `<tr><td colspan="10" class="empty-state">No evaluated photos available yet. Run batch analysis to populate leaderboard.</td></tr>`;
+      this.renderPaginationControls('leaderboard-pagination', 1, 0, this.state.leaderboardPageSize, 'setLeaderboardPage', 'setLeaderboardPageSize');
       return;
     }
 
-    tbody.innerHTML = evaluatedList.map((x, idx) => renderLeaderboardRow(x.item, x.eval, idx)).join('');
+    const totalPages = Math.ceil(evaluatedList.length / this.state.leaderboardPageSize) || 1;
+    if (this.state.leaderboardPage > totalPages) {
+      this.state.leaderboardPage = totalPages;
+    }
+
+    const start = (this.state.leaderboardPage - 1) * this.state.leaderboardPageSize;
+    const pageItems = evaluatedList.slice(start, start + this.state.leaderboardPageSize);
+
+    tbody.innerHTML = pageItems.map((x, idx) => renderLeaderboardRow(x.item, x.eval, start + idx)).join('');
+    this.renderPaginationControls('leaderboard-pagination', this.state.leaderboardPage, evaluatedList.length, this.state.leaderboardPageSize, 'setLeaderboardPage', 'setLeaderboardPageSize');
   }
 
   openModal(encodedFilePath) {
@@ -517,7 +651,20 @@ class PhotoRaterApp {
     if (!item) return;
 
     const modal = document.getElementById('detail-modal');
-    document.getElementById('modal-img').src = `/api/image?path=${encodeURIComponent(filePath)}`;
+    const modalImg = document.getElementById('modal-img');
+    const imgCol = document.querySelector('.modal-img-column');
+
+    if (imgCol) imgCol.classList.add('img-loading');
+    modalImg.style.opacity = '0';
+    modalImg.onload = () => {
+      if (imgCol) imgCol.classList.remove('img-loading');
+      modalImg.style.opacity = '1';
+    };
+    modalImg.onerror = () => {
+      if (imgCol) imgCol.classList.remove('img-loading');
+      modalImg.style.opacity = '1';
+    };
+    modalImg.src = `/api/image?path=${encodeURIComponent(filePath)}`;
     document.getElementById('modal-filename').innerText = item.file_name;
     document.getElementById('modal-filepath').innerText = item.file_path;
 
